@@ -1,0 +1,21 @@
+name: Finding for the notebook
+description: A function, model or fault you checked
+body:
+  - type: textarea
+    id: what
+    attributes: { label: What you found, description: "Exact function and arguments, or model name" }
+    validations: { required: true }
+  - type: textarea
+    id: how
+    attributes: { label: How you checked it and how many times }
+    validations: { required: true }
+  - type: dropdown
+    id: level
+    attributes:
+      label: Level
+      options: [Tested in the game, Tested in the simulator, Probable, Does not work]
+    validations: { required: true }
+  - type: input
+    id: versions
+    attributes: { label: Layer and versions }
+    validations: { required: true }

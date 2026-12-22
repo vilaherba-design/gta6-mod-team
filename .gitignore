@@ -1,0 +1,7 @@
+build/
+__pycache__/
+*.asi
+*.before-*
+mods-folder.txt
+*.log
+*.zip

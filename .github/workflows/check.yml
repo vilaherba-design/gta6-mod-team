@@ -1,0 +1,21 @@
+name: check
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  agents:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 .github/scripts/check.py
+      - run: npx --yes @anthropic-ai/claude-code plugin validate .
+  template:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the template and test it in the simulator
+        shell: cmd
+        run: kit\ModDev\template\build.cmd

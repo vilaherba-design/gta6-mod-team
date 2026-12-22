@@ -1,0 +1,14 @@
+{
+  "name": "gta6-mods",
+  "description": "Agents for making GTA VI mods",
+  "owner": {
+    "name": "GTA6 Mod Team"
+  },
+  "plugins": [
+    {
+      "name": "gta6-mod-team",
+      "source": "./",
+      "description": "11 agents and dev kit for GTA VI .asi mods"
+    }
+  ]
+}
