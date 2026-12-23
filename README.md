@@ -64,4 +64,4 @@ Our own part is GPL-3.0-or-later ([LICENSE](LICENSE)): if you share a changed ve
 mods made from the template. Third-party material keeps its own licence ([THIRD_PARTY.md](THIRD_PARTY.md)).
 Not affiliated with Rockstar Games, Take-Two or Anthropic.
 
-LibertyCity author: Pedro Townson
+LibertyCity author: [Pedro Towmson](https://libertycity.net/user/Pedro%20Towmson/)
