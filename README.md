@@ -63,3 +63,5 @@ Notebook findings, new models, bug reports and better agents are all welcome. Se
 Our own part is GPL-3.0-or-later ([LICENSE](LICENSE)): if you share a changed version, share it open too. This includes
 mods made from the template. Third-party material keeps its own licence ([THIRD_PARTY.md](THIRD_PARTY.md)).
 Not affiliated with Rockstar Games, Take-Two or Anthropic.
+
+LibertyCity author: Pedro Townson
