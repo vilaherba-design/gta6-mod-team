@@ -66,7 +66,7 @@ Node ids and ports are written as `0x%08X`. A NODE is read as hex with or withou
 it. The other numbers are decimal, or hex with `0x`. That's N, PORT, KIND, CODE, and the `jump` and `arm` options.
 
 The entries below are the reference for each command, with the dates things were tested in game. To skip the story,
-the [save editor](https://projects.ethanaldrich.net/gta6-save-editor/)'s offline skip is still the better way. The
+the [save editor](https://vicehook.com/save-editor/)'s offline skip is still the better way. The
 reasons are under `flow jump`.
 
 - `flow` status, `flow active [N]` and `flow finished [N]` list node ids (300 by default; a cut list ends in
@@ -114,7 +114,7 @@ reasons are under `flow jump`.
   192 frames (the flow running again, its content on offer). Under larp: `flow`, `flow ctl` and `flow arm` on an
   offered mission.
 - `flow jump` and the save after it (2026-12-10, 0.5.0 build, from the chapter 2 autosave to Girls' Trip): the game's
-  autosave queued with `_QUEUE_SAVEGAME_OPERATION 0` afterwards loaded again cleanly. Compared with the [save editor](https://projects.ethanaldrich.net/gta6-save-editor/)'s
+  autosave queued with `_QUEUE_SAVEGAME_OPERATION 0` afterwards loaded again cleanly. Compared with the [save editor](https://vicehook.com/save-editor/)'s
   offline skip to the same node, it has the same story %, completions and Discovery bits, but it also dropped 22
   older finished flow ids, reset 22 per-mission stat rows (`6c7628d0`) to 0, and the carried cash was $0 (it may be the story step the
   jump lands on that takes it). The editor's
