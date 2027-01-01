@@ -1,17 +1,18 @@
 # Lua cookbook
 
-Short Lua mods for ViceMenu, one job each. Every recipe is a whole `main.lua`. To try one, make a folder
+Short Lua mods for ViceMenu to copy and change, one job each. If you haven't made a mod yet, start with
+[your first Lua mod](wiki/first-lua-mod.md). Every recipe is a whole `main.lua`. To try one, make a folder
 `scripts\<name>\` beside `ViceMenu.asi`, save the code there as `main.lua`, then pick ViceMenu > Lua mods > Reload
 Lua mods. The functions are all in [lua-api.md](lua-api.md).
 
-Most recipes need ViceHook and ViceMenu 0.12.0 or newer. The hotkeys here are `PAGEUP`, `PAGEDOWN`, the number pad
-and `F13` to `F24`, since other mods use most F keys. Change them to suit you.
+Most recipes need ViceHook and ViceMenu 0.12.0 or newer. The ones with `vh.on_unload` need 0.16.0. The hotkeys here
+are `PAGEUP`, `PAGEDOWN`, the number pad and `F13` to `F24`, since other mods use most F keys. Change them to suit you.
 
-`tools/cookbook-test.lua` runs every recipe offline in the Lua template's stand-in game. It loads each one, uses
+`tools/cookbook-test.lua`, in the source repository, runs every recipe offline in the Lua template's stand-in game. It loads each one, uses
 every menu item it makes, presses each hotkey and runs frames, timers and events. CI runs it on each push, so the
-code here always runs. From the repo root:
+code here always runs. `lua.exe` comes from a build of ViceHook ([BUILDING.md](BUILDING.md)). From the repo root:
 
-```
+```bat
 build\Release\lua.exe tools\cookbook-test.lua
 ```
 
@@ -28,21 +29,26 @@ end)
 ## 2. An ON/OFF item that works every frame
 
 The toggle keeps a flag, and the frame function does the work while it is on. Turning it off undoes it once.
+`vh.on_unload` undoes it when the mod reloads. Without that, god mode would stay on while the item says OFF.
 
 ```lua
 local god = false
 
+local function set(on)
+  vh.native("ENTITY::SET_ENTITY_INVINCIBLE", vh.native("PLAYER::PLAYER_PED_ID"), on)
+end
+
 vh.page("God mode"):toggle("Can't be hurt", god, function(on)
   god = on
-  if not on then
-    vh.native("ENTITY::SET_ENTITY_INVINCIBLE", vh.native("PLAYER::PLAYER_PED_ID"), false)
-  end
+  if not on then set(false) end
 end)
 
 vh.on_frame(function()
-  if god then
-    vh.native("ENTITY::SET_ENTITY_INVINCIBLE", vh.native("PLAYER::PLAYER_PED_ID"), true)
-  end
+  if god then set(true) end
+end)
+
+vh.on_unload(function()
+  if god then set(false) end
 end)
 ```
 
@@ -167,7 +173,7 @@ end)
 
 ## 10. A hotkey that turns something on and off
 
-Keep the state in a local and flip it on each press.
+Keep the state in a local and flip it on each press. A reload puts it back.
 
 ```lua
 local ignored = false
@@ -176,6 +182,10 @@ vh.hotkey("NUMPAD1", function()
   ignored = not ignored
   vh.native("PLAYER::SET_POLICE_IGNORE_PLAYER", vh.native("PLAYER::PLAYER_PED_ID"), ignored)
   vh.notify(ignored and "Police ignore you" or "Police see you again")
+end)
+
+vh.on_unload(function()
+  if ignored then vh.native("PLAYER::SET_POLICE_IGNORE_PLAYER", vh.native("PLAYER::PLAYER_PED_ID"), false) end
 end)
 ```
 
@@ -209,6 +219,12 @@ The waypoint has no height. So the mod holds the player high up until the ground
 for the ground's height. That native writes into memory, so it gets buffers, and it is called by its id from
 natives.h.
 
+The player is frozen in the air while that runs, so the mod must always let go. `pcall` catches an error, and
+`vh.on_unload` covers a reload. Both put the player back where they were.
+
+Since 0.31.0, this recipe finds the ground. In older versions the game can't write its answer into the buffer, so the mod
+says "No ground found there" every time and puts you back.
+
 ```lua
 local GROUND_Z = 0x9CE61954D5D63565  -- MISC::GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD
 
@@ -221,25 +237,45 @@ local function put(e, x, y, z)
   vh.native("ENTITY::SET_ENTITY_COORDS", e, {x = x, y = y, z = z}, false, false, false, false, -1.0)
 end
 
-vh.page("Waypoint"):action("Go to the waypoint", function()
+local undo  -- set while the player hangs in the air
+vh.on_unload(function() if undo then undo() end end)
+
+local function go()
+  if undo then return end  -- still on the way
   if not vh.native("HUD::IS_WAYPOINT_ACTIVE") then return vh.notify("No waypoint set") end
   local to = vh.native("MAP::_GET_WAYPOINT_COORDS")
   local me = vh.native("PLAYER::PLAYER_PED_ID")
   local mover = vh.native("PED::GET_VEHICLE_PED_IS_USING", me, false) or me
   local from = vh.native("ENTITY::GET_ENTITY_COORDS", mover, true)
-  vh.after(0, function()
+  local function letGo()
+    undo = nil
+    vh.native("ENTITY::FREEZE_ENTITY_POSITION", mover, false)
+  end
+  undo = function()
+    letGo()
+    put(mover, from.x, from.y, from.z)
+  end
+  local ok, z = pcall(function()
     vh.native("ENTITY::FREEZE_ENTITY_POSITION", mover, true)
     put(mover, to.x, to.y, 300.0)
     for _ = 1, 50 do  -- up to 5 seconds for the ground to load
       if vh.native("ENTITY::HAS_COLLISION_LOADED_AROUND_ENTITY", mover) then break end
       vh.wait(100)
     end
-    local z = groundZ(to.x, to.y)
-    if z then put(mover, to.x, to.y, z + 1.0) else put(mover, from.x, from.y, from.z) end
-    vh.native("ENTITY::FREEZE_ENTITY_POSITION", mover, false)
-    if not z then vh.notify("No ground found there") end
+    return groundZ(to.x, to.y)
   end)
-end)
+  if not undo then return end  -- a reload put the player back meanwhile
+  if ok and z then
+    letGo()
+    put(mover, to.x, to.y, z + 1.0)
+  else
+    undo()
+    if not ok then vh.log(z) end  -- z is the error's text here
+    vh.notify(ok and "No ground found there" or "That didn't work, see ViceHook.log")
+  end
+end
+
+vh.page("Waypoint"):action("Go to the waypoint", function() vh.after(0, go) end)
 ```
 
 ## 14. Save a spot and come back to it
@@ -319,7 +355,8 @@ end)
 ## 18. Become someone else for a while
 
 `vh.change_model` swaps the player for a new ped. `vh.back_to_own` brings their own character back. Save first,
-since missions expect the player's own character.
+since missions expect the player's own character. Don't save from the pause menu until they're back: nothing holds that
+save, and it can load with the other lead as the player.
 
 ```lua
 local page = vh.page("Disguise")
@@ -461,6 +498,10 @@ end)
 vh.on_frame(function()
   if on then vh.native("WEAPON::SET_PED_INFINITE_AMMO_CLIP", vh.native("PLAYER::PLAYER_PED_ID"), true) end
 end)
+
+vh.on_unload(function()
+  if on then vh.native("WEAPON::SET_PED_INFINITE_AMMO_CLIP", vh.native("PLAYER::PLAYER_PED_ID"), false) end
+end)
 ```
 
 ## 26. Set the time of day
@@ -478,30 +519,46 @@ end)
 
 ## 27. Stop the clock
 
-`PAUSE_CLOCK` holds the time of day where it is.
+`PAUSE_CLOCK` holds the time of day where it is. A reload starts the clock again.
 
 ```lua
-vh.page("Clock stop"):toggle("Stop the clock", false, function(on)
+local stopped = false
+
+vh.page("Clock stop"):toggle("Stop the clock", stopped, function(on)
+  stopped = on
   vh.native("CLOCK::PAUSE_CLOCK", on, false)
+end)
+
+vh.on_unload(function()
+  if stopped then vh.native("CLOCK::PAUSE_CLOCK", false, false) end
 end)
 ```
 
 ## 28. Change the weather
 
-The weather natives take a hash of the weather's name. `vh.joaat` makes it.
+The weather natives take a hash of the weather's name. `vh.joaat` makes it. Called like this, the weather changes at
+once and stays until you pick "Back to normal". After that it takes about a minute before the game decides again.
 
 ```lua
 local NAMES = {"Sunny", "Fog", "Heavy rain", "Thunderstorm", "Hurricane"}
 local TYPES = {"sunny", "fog", "am_heavyrain", "am_thunder_storm", "hurricane"}
 
-vh.page("Weather"):choice("Weather", NAMES, 1, function(i)
-  vh.native("MISC::SET_WEATHER_TYPE", vh.joaat(TYPES[i]), true, false, true, 0.0, false, false)
+local page = vh.page("Weather")
+
+page:choice("Weather", NAMES, 1, function(i)
+  vh.native("MISC::SET_WEATHER_TYPE", vh.joaat(TYPES[i]), true, true, true, 0.0, true, false)
+end)
+
+page:action("Back to normal", function()
+  vh.native("MISC::CLEAR_WEATHER_TYPE_PERSIST")
+  vh.notify("The game picks the weather again in about a minute")
 end)
 ```
 
 ## 29. Slow motion
 
-`SET_TIME_SCALE` slows the game. 1.0 is normal speed.
+`SET_TIME_SCALE` slows the game. 1.0 is normal speed. The mod sets it each frame while it is slow, so it holds even if
+something else sets the speed.
 
 ```lua
 local scales = {1.0, 0.5, 0.25}
@@ -509,8 +566,16 @@ local at = 1
 
 vh.hotkey("NUMPAD0", function()
   at = at % #scales + 1
-  vh.native("MISC::SET_TIME_SCALE", scales[at])
+  if at == 1 then vh.native("MISC::SET_TIME_SCALE", 1.0) end
   vh.notify(string.format("Speed %d%%", scales[at] * 100))
+end)
+
+vh.on_frame(function()
+  if at ~= 1 then vh.native("MISC::SET_TIME_SCALE", scales[at]) end
+end)
+
+vh.on_unload(function()
+  if at ~= 1 then vh.native("MISC::SET_TIME_SCALE", 1.0) end
 end)
 ```
 
@@ -586,27 +651,33 @@ end)
 
 ## 35. A banner that fits its text
 
-`vh.text_width` measures text, so the box around it fits. Measure each frame, since the window can change size.
+`vh.text_width` and `vh.text_height` (since 0.32.0) measure text, so the box around it fits. Measure each frame, since the
+window can change size.
 
 ```lua
 local text = "Welcome to Leonida"
 
 vh.on_frame(function()
   local size = 0.035
-  local w = vh.text_width(text, size)
-  if w == 0 then return end
-  vh.draw.rect(0.5 - w / 2 - 0.01, 0.1, w + 0.02, size + 0.02, 0x101418C0)
+  local w, h = vh.text_width(text, size), vh.text_height(text, size)
+  if w == 0 or not h then return end
+  vh.draw.rect(0.5 - w / 2 - 0.01, 0.1, w + 0.02, h + 0.02, 0x101418C0)
   vh.draw.text(text, 0.5, 0.11, size, 0xFFFFFFFF, 1)
 end)
 ```
 
 ## 36. A window of widgets on a hotkey
 
-Draw the window each frame while it is open. When it closes, `vh.ui.focus(nil)` gives the keys back to the game.
+Draw the window each frame while it is open. When it closes, `vh.ui.focus(nil)` gives the keys back to the game. The
+box keeps working while the window is closed, until you untick it or the mod reloads.
 
 ```lua
 local open = false
 local s = {god = false, hour = 12}
+
+local function setGod(on)
+  vh.native("ENTITY::SET_ENTITY_INVINCIBLE", vh.native("PLAYER::PLAYER_PED_ID"), on)
+end
 
 vh.hotkey("F14", function()
   open = not open
@@ -614,14 +685,20 @@ vh.hotkey("F14", function()
 end)
 
 vh.on_frame(function()
+  if s.god then setGod(true) end
   if not open then return end
   open = vh.ui.window("Quick tools", 0.05, 0.2, 0.25, function()
+    local was = s.god
     s.god = vh.ui.checkbox("Can't be hurt", s.god)
+    if was and not s.god then setGod(false) end
     s.hour = vh.ui.slider("Hour", s.hour, 0, 23, 1)
     if vh.ui.button("Set the time") then vh.native("CLOCK::SET_CLOCK_TIME", s.hour, 0, 0, false) end
   end)
-  vh.native("ENTITY::SET_ENTITY_INVINCIBLE", vh.native("PLAYER::PLAYER_PED_ID"), s.god)
   if not open then vh.ui.focus(nil) end
+end)
+
+vh.on_unload(function()
+  if s.god then setGod(false) end
 end)
 ```
 
@@ -859,8 +936,9 @@ end)
 
 ## 50. A tile on the phone
 
-`vh.phone_app_add` puts a tile on the phone's home screen. The tile's name and screen come from a UI mod, as
-[examples/phone-app](../examples/phone-app) shows. `vh.phone_app_shown` says how often the phone showed it.
+`vh.phone_app_add` puts a tile on the phone's home screen. The game has no name or screen for it, so the mod draws them
+itself on the phone's own screen with `vh.phone.show` (see Phone tiles in PLUGINS.md). [examples/phone-app](../examples/phone-app)
+does it in a plugin with `phoneScreenShow`, with no UI mod. `vh.phone_app_shown` says how often the phone showed the tile.
 
 ```lua
 local APP = vh.joaat("cookbookapp")  -- any id no game app has
@@ -873,9 +951,12 @@ vh.page("Phone"):action("How often was it shown?", function()
 end)
 ```
 
+Recipe 74 puts a red dot on the tile.
+
 ## 51. Do something while a key is held
 
 `vh.key_down` is true while the key is down. Hold Numpad 9 to push the car forward.
+Since 0.32.0 the names `SHIFT`, `CTRL`, `ALT` and `LBUTTON` work too.
 
 ```lua
 vh.on_frame(function()
@@ -951,12 +1032,12 @@ end)
 ## 56. Read a native's results from a buffer
 
 Some natives write their answers into memory. Give them a `vh.buffer` and read it after. This one asks for the
-weather, by its id from natives.h.
+weather, by its id from natives.h. A weather that isn't in the list shows as a number.
 
 ```lua
 local WEATHER_STATE = 0xCBD0EB0DF539864D  -- MISC::GET_CURR_WEATHER_STATE
 local NAMES = {}
-for _, n in ipairs({"sunny", "am_clear", "fog", "am_heavyrain", "am_thunder_storm", "hurricane"}) do
+for _, n in ipairs({"am_sunny", "am_clear", "am_fog", "am_heavyrain", "am_thunder_storm", "am_hurricane"}) do
   NAMES[vh.joaat(n)] = n
 end
 
@@ -1033,5 +1114,392 @@ end
 vh.page("Timing"):action("Show my time", function()
   local avg, most = vh.perf()
   vh.notify(string.format("%.2f ms a frame, %.2f ms at most", avg, most))
+end)
+```
+
+## 62. Keep a value on a ped
+
+A ped's blackboard holds values by name. Pass -1 as the last argument. It isn't a time in milliseconds: a value set
+with 1000 was still there 45 seconds later, so remove yours when you're done. The `_GET_PED_BLACKBOARD_` getters don't see it.
+
+```lua
+local KEY = vh.joaat("my_mod_mood")
+local page = vh.page("Blackboard")
+
+page:action("Set it to 2.5", function()
+  vh.native("PED::_SET_PED_BLACKBOARD_FLOAT", vh.native("PLAYER::PLAYER_PED_ID"), KEY, 2.5, -1)
+end)
+page:action("Read it", function()
+  vh.notify("Mood: " .. tostring(vh.native("PED::GET_PED_BLACKBOARD_SCRIPT_FLOAT", vh.native("PLAYER::PLAYER_PED_ID"), KEY)))
+end)
+page:action("Remove it", function()
+  vh.native("PED::_REMOVE_PED_BLACKBOARD_FLOAT", vh.native("PLAYER::PLAYER_PED_ID"), KEY)
+end)
+```
+
+## 63. Delete what you spawned
+
+`vh.delete_entity` deletes a car, a ped or an object. Since 0.31.0. Keep what you spawn in a list, so you only delete
+your own.
+
+```lua
+local cones = {}
+local page = vh.page("My cones")
+
+page:action("Place a cone", function()
+  local key = vh.find_model("prop_am_light_cone_01a")
+  if not key then return vh.notify("No cone in the spawn lists") end
+  local me = vh.native("PLAYER::PLAYER_PED_ID")
+  local at = vh.native("ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS", me, {x = 0, y = 3, z = 0})
+  cones[#cones + 1] = vh.spawn_object(key, at)
+end)
+
+page:action("Delete my cones", function()
+  local gone = 0
+  for _, cone in ipairs(cones) do
+    if vh.delete_entity(cone) then gone = gone + 1 end
+  end
+  cones = {}
+  vh.notify("Deleted " .. gone .. " cones")
+end)
+```
+
+## 64. A mission in a few lines
+
+`require("mission")` runs a list of steps and shows the one you're on. Since 0.31.0.
+
+```lua
+local mission = require("mission")
+
+vh.page("Mission"):action("Start", function()
+  local me = vh.native("PLAYER::PLAYER_PED_ID")
+  local ahead = vh.native("ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS", me, {x = 0, y = 20, z = 0})
+  mission.start{
+    title = "Errand",
+    mission.reach("Walk to the spot", ahead, 3, {limit = 60000}),
+    mission.wait("Hold on", 3000),
+    on_done = function() vh.notify("Done!") end,
+    on_fail = function(why) vh.notify("Failed: " .. why) end,
+  }
+end)
+```
+
+## 65. See your mod's positions, areas and entities in the world
+
+`require("debugdraw")` draws in the world. This one marks a car, and the 5 m round the spot it was put at. F15 turns it on and off.
+Since 0.31.0.
+
+```lua
+local dd = require("debugdraw")
+local GREEN = 0x5CE07AFF
+local spot, car
+
+vh.page("Debug view"):action("Put a car 10 m ahead", function()
+  local me = vh.native("PLAYER::PLAYER_PED_ID")
+  spot = vh.native("ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS", me, {x = 0, y = 10, z = 0})
+  if car then vh.delete_entity(car) end
+  local model = vh.find_model("banshee")
+  car = model and vh.spawn_vehicle(model, spot, 0)
+  dd.show(true)
+end)
+
+vh.hotkey("F15", function() dd.show() end)
+
+vh.on_frame(function()
+  if not (dd.shown() and spot) then return end
+  dd.sphere(spot, 5, GREEN)
+  dd.text(spot, "the spot", GREEN)
+  dd.entity(car, nil, {box = true})
+end)
+```
+
+## 66. Send a ped somewhere and know when it gets there
+
+`require("nav")` watches the ped for you. This one walks 30 m, with a marker on the map until it ends. `nav.drive` does the same for a car.
+Since 0.31.0.
+
+```lua
+local nav = require("nav")
+local ped, trip
+
+vh.page("Walker"):action("Send a ped 30 m ahead", function()
+  local me = vh.native("PLAYER::PLAYER_PED_ID")
+  local function ahead(metres)
+    return vh.native("ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS", me, {x = 0, y = metres, z = 0})
+  end
+  if ped then vh.delete_entity(ped) end
+  local model = vh.find_model("a_m_y_aa_tourist_casual_mixed_mid_00")
+  ped = model and vh.spawn_ped(model, ahead(3), 0)
+  local why
+  trip, why = nav.walk(ped, ahead(30), {
+    marker = true,
+    timeout_ms = 60000,  -- give up after a minute
+    on_end = function(_, state, reason)
+      vh.notify(state == "arrived" and "There!" or "It didn't get there: " .. (reason or state))
+    end,
+  })
+  if not trip then vh.notify("It can't go: " .. why) end
+end)
+
+vh.hotkey("F15", function() if trip then trip:stop() end end)
+```
+
+## 67. Show a timer, a bar and a question
+
+`require("hudkit")` has the pieces of a HUD. This one asks first, then gives you a minute to walk 200 m. The bar fills as you go.
+F16 asks. Since 0.31.0.
+
+```lua
+local hudkit = require("hudkit")
+local from, bar, timer
+
+local function stop(text)
+  bar:remove()
+  timer:remove()
+  bar = nil
+  hudkit.toast(text)
+end
+
+local function place()
+  return vh.native("ENTITY::GET_ENTITY_COORDS", vh.native("PLAYER::PLAYER_PED_ID"), true)
+end
+
+vh.hotkey("F16", function()
+  if bar then return end
+  hudkit.ask("Walk 200 m in a minute?", function(yes)
+    if not yes or bar then return end
+    from = place()
+    bar = hudkit.bar("Distance", 0)
+    timer = hudkit.timer("Time left", 60, function() stop("Too slow") end)
+  end)
+end)
+
+vh.on_frame(function()
+  if not bar then return end
+  local at = place()
+  local gone = math.sqrt((at.x - from.x) ^ 2 + (at.y - from.y) ^ 2)
+  bar:set(gone / 200)
+  if gone >= 200 then stop("You made it") end
+end)
+```
+
+## 68. A bodyguard who fights whoever comes near
+
+`require("npc")` gives you characters that take orders. F15 brings a bodyguard who comes with you and an enemy 25 m ahead. The bodyguard
+goes for the enemy when you get within 12 m of it. Since 0.31.0.
+
+```lua
+local npc = require("npc")
+local guard, enemy
+local starting = false
+local GUN = 0x29EB8AE0
+
+local function ahead(metres)
+  local me = vh.native("PLAYER::PLAYER_PED_ID")
+  return vh.native("ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS", me, {x = 0, y = metres, z = 0})
+end
+
+vh.hotkey("F15", function()
+  if starting then return end
+  starting = true  -- a spawn takes a few frames
+  if guard then guard:remove() end
+  if enemy then enemy:remove() end
+  guard = npc.spawn("s_m_x_aa_privatesecurityhighend_00", ahead(-2), {side = "friend", weapon = GUN})
+  enemy = npc.spawn("a_m_y_aa_tourist_casual_mixed_mid_00", ahead(25), {
+    side = "enemy", weapon = GUN, near = 12,
+    on_near = function(who) if guard then guard:fight(who) end end,
+    on_death = function() if guard then guard:follow("player") end end,
+  })
+  if guard then guard:follow("player") end
+  if enemy then enemy:stay() end
+  starting = false
+end)
+```
+
+## 69. Show your HUD only while the player is free
+
+`vh.game_state()` says what is in the way: a loading screen, a fade, a cutscene, a menu and more. This one draws a line of text
+while the player is free, and F16 says what is in the way now. Since 0.32.0.
+
+```lua
+vh.phone.is_open()  -- starts the watching, so the phone counts too
+
+vh.on_frame(function()
+  local s = vh.game_state()
+  if s and (s.free or s.reason == "menu" and not s.not_ready) then  -- "menu": a mod's menu is open, and the HUD may stay
+    vh.draw.text("Free to go", 0.02, 0.5, 0.02, 0xFFFFFFFF)
+  end
+end)
+
+vh.hotkey("F16", function()
+  local s, why = vh.game_state()
+  vh.notify(not s and why or s.free and "You're free" or "Not now: " .. s.reason)
+end)
+```
+
+## 70. Find what is near the player
+
+`vh.nearby` lists the peds, vehicles or objects within a radius of a point, nearest first. This one names the nearest car, and clears the
+cars within 15 m, but not one another mod has tagged. It leaves out what the game has given no script handle, so some traffic can be missed.
+Objects have the most to go through, up to 27,500: call it once a frame and keep the list, not in a loop. Since 0.32.0.
+To remember something about one of them, use it as a table key: `seen[car] = true`. Since 0.34.0. Before that only `seen[tostring(car)]` works.
+
+```lua
+local function here()
+  return vh.native("ENTITY::GET_ENTITY_COORDS", vh.native("PLAYER::PLAYER_PED_ID"), true)
+end
+
+local page = vh.page("Near me")
+
+page:action("Name the nearest car", function()
+  local cars, why = vh.nearby("vehicle", here(), 50)
+  if not cars then return vh.notify("Can't look: " .. why) end
+  if not cars[1] then return vh.notify("No car within 50 m") end
+  vh.notify(vh.model_name(vh.model_key(cars[1])) or "A car that is in no list")
+end)
+
+page:action("Clear the cars within 15 m", function()
+  local gone = 0
+  for _, car in ipairs(vh.nearby("vehicle", here(), 15) or {}) do
+    if not vh.entity_owner(car) and vh.delete_entity(car) then gone = gone + 1 end
+  end
+  vh.notify("Cleared " .. gone)
+end)
+```
+
+## 71. See what the camera looks at
+
+A ray from the camera, 100 m ahead. The place it hits gets a label on the screen. Since 0.32.0.
+
+```lua
+local on = false
+vh.hotkey("F16", function() on = not on end)
+
+vh.on_frame(function()
+  if not on then return end
+  local at, turn = vh.native("CAM::GET_GAMEPLAY_CAM_COORD"), vh.native("CAM::GET_GAMEPLAY_CAM_ROT", 2)
+  local flat = math.cos(turn.x) * 100  -- the turn is in radians
+  local far = {x = at.x - math.sin(turn.z) * flat, y = at.y + math.cos(turn.z) * flat, z = at.z + math.sin(turn.x) * 100}
+  local hit = vh.raycast(at, far)  -- goes through the player's own ped
+  if not hit then return end
+  local x, y = vh.world_to_screen(hit.pos)
+  if not x then return end
+  local name = hit.entity and (vh.model_name(vh.model_key(hit.entity)) or "an entity") or "the map"
+  vh.draw.text(name, x, y, 0.03, 0xFFFFFFFF, 1)
+end)
+```
+
+From a C++ plugin, in your script's tick:
+
+```cpp
+VhRayHit hit;
+const Vector3 from = ENTITY::GET_ENTITY_COORDS(PLAYER::PLAYER_PED_ID(), TRUE);
+const Vector3 to = ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(PLAYER::PLAYER_PED_ID(), Vector3{0, 50, 0, 0});
+if (raycast(&from, &to, VH_RAY_ALL, PLAYER::PLAYER_PED_ID(), VH_RAY_GLASS_STOPS, &hit) == 1) {
+    float x, y;
+    if (worldToScreen(&hit.pos, &x, &y)) { /* draw at x, y */ }
+}
+```
+
+## 72. A menu of every weapon in the game
+
+`vh.weapons` lists the game's weapons with their names. The first time it gives nil and `"pending"` for a few seconds, so ask again.
+Since 0.32.0.
+
+```lua
+local page = vh.page("Every weapon")
+
+local function fill()  -- false while the list isn't ready
+  local list, why = vh.weapons()
+  if not list and why == "pending" then return false end
+  if not list then
+    page:info("No list: " .. why)
+    return true
+  end
+  for _, w in ipairs(list) do
+    if w.name ~= "" then
+      page:action(w.name, function() vh.give_weapon(vh.native("PLAYER::PLAYER_PED_ID"), w.hash) end)
+    end
+  end
+  return true
+end
+
+if not fill() then
+  local timer
+  timer = vh.every(1000, function()
+    if fill() then vh.cancel(timer) end
+  end)
+end
+```
+
+To find one by name, use `vh.find_weapon("Pistol")`. The names follow the game's language, so a mod for everyone is safer with the hash.
+## 73. Pose a ped with one call
+
+`vh.bones` changes many bones in the same frame. This one bends both elbows and makes the hands bigger. F16 turns it on and
+off. Since 0.32.0.
+
+```lua
+local posed = false
+
+vh.hotkey("F16", function()
+  local me = vh.native("PLAYER::PLAYER_PED_ID")
+  if posed then
+    vh.bone_rotation_clear(me)
+    vh.bone_transform_clear(me)
+    posed = false
+    return
+  end
+  local done, refused = vh.bones(me, {
+    {bone = "SKEL_L_FOREARM", rot = {0, 0, 80}},
+    {bone = "SKEL_R_FOREARM", rot = {0, 0, 80}},
+    {bone = "SKEL_L_HAND", scale = {2, 2, 2}},
+    {bone = "SKEL_R_HAND", scale = {2, 2, 2}},
+  })
+  if not done then return vh.notify("No bones here: " .. refused) end
+  posed = done > 0
+  vh.notify("Set " .. done .. " bones, refused " .. #refused)
+end)
+```
+
+## 74. A red dot on your phone tile
+
+`vh.phone_app_badge` puts the red dot on the mod's own tile, as the game does for a new text. The tile gets it 30 seconds
+after the mod loads and loses it when the player selects the tile. Since 0.33.0.
+
+```lua
+local APP = vh.joaat("cookbookapp")
+
+vh.phone_app_add(APP, 0x7F76BAFA77B67264)
+vh.phone.selected_app()  -- the first call starts phone_select
+
+vh.after(30000, function() vh.phone_app_badge(APP, true) end)
+vh.on("phone_select", function(_, e)
+  if e.home and e.item == 0xE15DE0A1 and e.focused == APP then vh.phone_app_badge(APP, false) end
+end)
+```
+
+## 75. Send the player a text message
+
+`vh.phone.text` shows the game's own card for a text message. When the player opens the phone while the card is up, the mod's
+page is on its screen. Nothing goes in the game's messages. F17 sends it. Since 0.33.0.
+
+```lua
+local page = vh.layer_begin()
+vh.draw.rect(0, 0, 1, 1, 0x10141CFF)
+vh.draw.text("Brian", 0.08, 0.10, 0.05, 0xFFFFFFFF)
+vh.draw.text("The boat is ready.", 0.08, 0.20, 0.035, 0xFFFFFFFF)
+vh.draw.text("Meet me at the marina.", 0.08, 0.25, 0.035, 0xFFFFFFFF)
+vh.layer_end()
+
+local card
+
+vh.hotkey("F17", function()
+  local id, why = vh.phone.text("Brian", "The boat is ready.", {seconds = 10, layer = page})
+  if not id then return vh.notify("No card: " .. why) end
+  card = id
+end)
+
+vh.on("phone_card", function(_, v)
+  if v.id == card then vh.log("The player read the message") end
 end)
 ```

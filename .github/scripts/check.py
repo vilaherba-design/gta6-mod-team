@@ -26,6 +26,15 @@ for f in agents:
         if phrase not in text:
             problems.append(f"{f.name}: missing '{phrase}'")
 
+# The SDK folders change name with each version: no instruction may name one that isn't there.
+kit = ROOT / "kit/ModDev"
+for f in [*agents, *(ROOT / "skills").rglob("*.md"), kit / "CLAUDE.md", *(kit / "template").rglob("*.*"), *(kit / "tools").rglob("*.*")]:
+    if "build" in f.relative_to(ROOT).parts or not f.is_file():
+        continue
+    for folder in re.findall(r"(?:vicehook|kerosene-addon)-\d[\d.]*\d", f.read_text(encoding="utf-8", errors="replace")):
+        if not (kit / "sdk" / folder).is_dir():
+            problems.append(f"{f.relative_to(ROOT)}: names {folder}, which isn't in the kit")
+
 tracked = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, check=True).stdout.decode().split("\0")
 personal = re.compile(r"[A-Za-z]:[\\/]+Users[\\/]+(?!you\b|name\b|<)\w+|/home/(?!you\b)\w+/", re.I)
 for name in filter(None, tracked):

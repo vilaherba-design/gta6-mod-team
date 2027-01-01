@@ -25,6 +25,7 @@
 | `giveWeapon(ped, 0x98E79C22)` + `SET_CURRENT_PED_WEAPON(ped, key, TRUE, 0, FALSE, FALSE, 0)` | Kitchen knife in the hand. Fists: `0x5595784F` | G |
 | `worldGetAll(VH_WORLD_PEDS, list, cap)` | Every character. Filter by distance yourself | G |
 | `PED::GET_PED_NEARBY_PEDS` | Gave nothing useful | X |
+| `worldGetNear(VH_WORLD_PEDS, &pos, radius, list, cap)` | The nearest first. In the SDK since 0.32; the filter by distance is done for you | P |
 
 ## Orders to characters
 | Function | What was checked | Level |

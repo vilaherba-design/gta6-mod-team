@@ -6,7 +6,10 @@ of the running game's ViceHook (it can call natives and reload plugins: use it o
 
   python gta6dev.py native PLAYER_PED          search natives by name, namespace or id
   python gta6dev.py native health --conf verified --ns ENTITY -n 30
+  python gta6dev.py native indicator light --why   also what each name's meaning rests on
   python gta6dev.py sdk menuItemAdd            search ViceHook's functions (main.h)
+  python gta6dev.py docs follow car            the sections of the docs and the notebook that talk about it
+  python gta6dev.py docs follow car --show 1   the first of them, whole (some docs are too long to read whole)
   python gta6dev.py log 80 --filter Kerosene   last lines of ViceHook.log
   python gta6dev.py log --which console        ViceConsole.log (also: reshade, shvi)
   python gta6dev.py status                     ViceHook version, loaded plugins and errors
@@ -14,8 +17,9 @@ of the running game's ViceHook (it can call natives and reload plugins: use it o
   python gta6dev.py console find WEATHER
 
 Paths (can be changed with environment variables):
-  GTA6_MODS_DIR   the game's mods folder    (else ModDev/mods-folder.txt, else it looks for ViceHook.dll)
-  GTA6_SDK_DIR    ViceHook SDK              (default ../sdk/vicehook-0.27.0)
+  GTA6_MODS_DIR   the game's mods folder    (else ModDev/mods-folder.txt, else it looks for ViceHook.dll. A layer you
+                  unpack where you like, such as vodka-continued, has to be written in mods-folder.txt)
+  GTA6_SDK_DIR    ViceHook SDK              (default ../sdk/vicehook-0.37.0)
   GTA6_NATIVES    natives table             (default ../nativedb/natives-1794606036.json)
 """
 import argparse
@@ -47,8 +51,9 @@ def find_mods():
 
 
 MODS, MODS_FOUND = find_mods()
-SDK = Path(os.environ.get("GTA6_SDK_DIR") or ROOT / "sdk" / "vicehook-0.27.0")
+SDK = Path(os.environ.get("GTA6_SDK_DIR") or ROOT / "sdk" / "vicehook-0.37.0")
 NATIVES = Path(os.environ.get("GTA6_NATIVES") or ROOT / "nativedb" / "natives-1794606036.json")
+NEW_NAMES = ROOT / "nativedb" / "native-names.json"  # names ViceHook gave natives that had none, with the evidence
 
 LOGS = {
     "vicehook": MODS / "ViceHook.log",
@@ -58,11 +63,11 @@ LOGS = {
 }
 # How well each name has been checked, from most to least reliable.
 CONF_ORDER = ["verified-high", "verified-medium", "verified-descriptive", "verified-deny", "inferred-high",
-              "corroborated", "inferred-medium", "guide", "guide-order-conflict", "unnamed"]
+              "corroborated", "inferred-medium", "inferred-descriptive", "guide", "guide-order-conflict", "unnamed"]
 
 
 def wrappers():
-    """id -> line of natives.h (the real C++ signature that compiles)."""
+    """(id, name) -> line of natives.h (the real C++ signature that compiles). Under "" the first one of that id."""
     by_id = {}
     header = SDK / "inc" / "natives.h"
     if not header.exists():
@@ -75,45 +80,111 @@ def wrappers():
             continue
         m = re.search(r"static inline (.+?) (\w+)\((.*?)\) \{.*?(0x[0-9A-Fa-f]{16})ull", line)
         if m:
-            by_id[m.group(4).upper()] = f"{m.group(1)} {namespace}::{m.group(2)}({m.group(3)})"
+            signature = f"{m.group(1)} {namespace}::{m.group(2)}({m.group(3)})"
+            by_id[m.group(4).upper(), m.group(2)] = signature  # an id can be there under an old name too
+            by_id.setdefault((m.group(4).upper(), ""), signature)
     return by_id
+
+
+def all_natives():
+    """(name, native) of the table, with the newer names of native-names.json put over it."""
+    table = json.loads(NATIVES.read_text(encoding="utf-8"))["natives"]
+    newer = {}
+    if NEW_NAMES.exists():
+        newer = {n["id"].upper(): n for n in json.loads(NEW_NAMES.read_text(encoding="utf-8"))["names"]}
+    for name, n in table.items():
+        new = newer.get(n["id"].upper())
+        yield (new["name"], {**n, **new, "old": name}) if new else (name, n)
 
 
 def cmd_native(a):
     if not NATIVES.exists():
         sys.exit(f"Can't find the natives table: {NATIVES}")
-    table = json.loads(NATIVES.read_text(encoding="utf-8"))["natives"]
     signatures = wrappers()
     words = [w.lower() for w in a.text]
-    found = []
-    for name, n in table.items():
-        where = f"{n.get('namespace', '')}::{name} {n['id']}".lower()
-        if not all(w in where for w in words):
+    found, named, total = [], 0, 0
+    for name, n in all_natives():
+        total += 1
+        named += n.get("confidence", "unnamed") != "unnamed"
+        by_name = f"{n.get('namespace', '')}::{name} {n['id']} {n.get('old', '')}".lower()
+        if not all(w in by_name or w in n.get("about", "").lower() for w in words):
             continue
         if a.ns and n.get("namespace", "").lower() != a.ns.lower():
             continue
         if a.conf and not n.get("confidence", "").startswith(a.conf):
             continue
-        found.append((name, n))
+        found.append((not all(w in by_name for w in words), name, n))
 
-    def order(pair):
-        name, n = pair
+    def order(hit):
+        only_about, name, n = hit
         conf = n.get("confidence", "unnamed")
-        return (CONF_ORDER.index(conf) if conf in CONF_ORDER else 99, name)
+        return (only_about, CONF_ORDER.index(conf) if conf in CONF_ORDER else 99, name)
 
     found.sort(key=order)
-    for name, n in found[:a.n]:
+    for _, name, n in found[:a.n]:
         ident = "0x" + n["id"][2:].upper()
-        signature = signatures.get(ident.upper())
+        signature = signatures.get((ident.upper(), name)) or signatures.get((ident.upper(), ""))
         if not signature:
             ret = n.get("ret") or "void"
             signature = f"{ret} {n.get('namespace', '?')}::{name}({', '.join(n.get('params', []))})  (no wrapper in natives.h)"
         warning = "  [deny: ViceHook won't call it]" if n.get("deny") else ""
         print(f"{signature}\n    id {ident}  cells {n.get('args')}  confidence {n.get('confidence')}{warning}")
+        if n.get("about"):
+            print(f"    {n['about']}")
+        for e in n.get("evidence", []) if a.why else []:
+            print(f"    - {e.get('kind')}: {e.get('text')}")
     rest = len(found) - a.n
     print(f"-- {len(found)} found" + (f", {rest} not shown (use -n)" if rest > 0 else ""))
     if not found:
-        print("   Only 2,053 of the 6,829 natives have a name. Try another word, or search by id.")
+        print(f"   Only {named:,} of the {total:,} natives have a name. Try another word, search by id, or look in the SDK "
+              "(sdk) and the documents (docs).")
+
+
+def sections():
+    """Every section of the documents and the notebook: (file, line, title, text)."""
+    for path in sorted([*(ROOT / "notebook").rglob("*.md"), *(ROOT / "docs").rglob("*.md")]):
+        title, start, text, fenced = path.stem, 1, [], False
+        for i, line in enumerate(path.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+            fenced ^= line.lstrip().startswith("```")
+            if re.match(r"#{1,4} ", line) and not fenced:
+                if text:
+                    yield path, start, title, text
+                title, start, text = line.lstrip("# "), i, []
+            text.append(line)
+        yield path, start, title, text
+
+
+def cmd_docs(a):
+    words = [w.lower() for w in a.text]
+    everything = [(*s, "\n".join(s[3]).lower()) for s in sections()]
+    # The sections with every word or, if none has them all, those with the most.
+    most = max(sum(w in s[4] for w in words) for s in everything)
+    hits = []
+    for path, line, title, text, body in everything:
+        if not most or sum(w in body for w in words) < most:
+            continue
+        # A word in the title counts most; after it, how often the words come up for the section's length.
+        score = sum(20 * (w in title.lower()) + 100 * body.count(w) / (len(body) + 400) for w in words)
+        score += 2 * ("notebook" in path.parts)
+        hits.append((score, path, line, title, text))
+    hits.sort(key=lambda h: -h[0])
+    if a.show:
+        if a.show > len(hits):
+            sys.exit(f"There are only {len(hits)} sections about that")
+        _, path, line, _, text = hits[a.show - 1]
+        print(f"=== {path.relative_to(ROOT).as_posix()}:{line} ===")
+        print("\n".join(text[:a.lines]))
+        if len(text) > a.lines:
+            print(f"-- {len(text) - a.lines} more lines (--lines)")
+        return
+    for k, (_, path, line, title, text) in enumerate(hits[:a.n], 1):
+        print(f"{k}. {path.relative_to(ROOT).as_posix()}:{line}  {title}")
+        about = [x.strip() for x in text if any(w in x.lower() for w in words) and not x.startswith("#")]
+        for x in about[:2]:
+            print("     " + (x if len(x) < 200 else x[:200] + "..."))
+    if 0 < most < len(words):
+        print(f"-- no section has all those words: these have {most} of them")
+    print(f"-- {len(hits)} sections found" + (": read one with --show NUMBER" if hits else ". Try fewer words"))
 
 
 def cmd_sdk(a):
@@ -256,8 +327,15 @@ def main():
     s.add_argument("text", nargs="+", help="words of the name, the namespace or the id")
     s.add_argument("--ns", help="only this namespace (ENTITY, PED, VEHICLE...)")
     s.add_argument("--conf", help="only this confidence or its prefix (verified, corroborated, guide...)")
+    s.add_argument("--why", action="store_true", help="what the name rests on")
     s.add_argument("-n", type=int, default=15)
     s.set_defaults(f=cmd_native)
+    s = sub.add_parser("docs", help="search the documents and the notebook")
+    s.add_argument("text", nargs="+")
+    s.add_argument("--show", type=int, help="print this result whole")
+    s.add_argument("--lines", type=int, default=120, help="lines of it to print at most")
+    s.add_argument("-n", type=int, default=8)
+    s.set_defaults(f=cmd_docs)
     s = sub.add_parser("sdk", help="search the functions ViceHook gives plugins")
     s.add_argument("text")
     s.add_argument("-n", type=int, default=8)

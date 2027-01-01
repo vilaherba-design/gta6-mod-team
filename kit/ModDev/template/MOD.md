@@ -16,9 +16,19 @@
 
 | Step | Who | Result | Date |
 |---|---|---|---|
-| Builds and passes the simulator | programmer | pending | |
+| Builds and passes `build.cmd` | programmer | pending | |
 | Code review | reviewer | pending | |
 | In-game test | tester | pending | |
+
+## Decided without asking
+
+What was chosen along the way and you may want to change. None.
+
+## To see in the game
+
+What the made-up game can't prove, as "I do X, Y must happen". All of it goes in one game session.
+
+- "Heal me" fills the health bar.
 
 ## Changes
 

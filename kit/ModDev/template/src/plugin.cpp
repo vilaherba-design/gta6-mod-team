@@ -7,9 +7,9 @@
 //
 // The mod has two front doors that use the same functions:
 //   - Kerosene (kerosene_addon_*): the one seen in the game.
-//   - ViceHook (scriptMain): a fallback for when Kerosene isn't there, and what the simulator tests.
+//   - ViceHook (scriptMain): a fallback for when Kerosene isn't there.
 //
-// Built against the ViceHook 0.27.0 SDK and the addon interface 1.3 of Kerosene 0.14.1.
+// Built against the ViceHook 0.37.0 SDK. It asks Kerosene only for addon interface 1.3 (0.13.5 or newer).
 #include <cstdio>
 #include "natives.h"         // ViceHook SDK: the natives, and main.h (notices, log, menu, keys)
 #include "kerosene_addon.h"  // Kerosene's addon interface: just this header, nothing to link
@@ -104,12 +104,13 @@ KEROSENE_EXPORT int32_t KEROSENE_CALL kerosene_addon_init(const KeroseneApiV1* a
     return KEROSENE_OK;
 }
 
-// Kerosene is unloading or the user turned the mod off: undo here whatever the mod changed in the game.
+// The user turned the mod off: undo here whatever the mod changed in the game. Write that as one function, and call it from
+// KEROSENE_EVENT_EFFECTS_OFF and from unloadHandlerRegister too: on a reload (Insert) Kerosene doesn't call this one.
 KEROSENE_EXPORT void KEROSENE_CALL kerosene_addon_shutdown(void) { g_kerosene = nullptr; }
 }
 
 // ---------- Door 2: ViceHook ----------
-// A fallback for when Kerosene isn't there, and what the simulator tests (build.cmd).
+// A fallback for when Kerosene isn't there.
 
 static void onSelectInViceHook(int, int, int, void* option) { static_cast<const Option*>(option)->run(); }
 

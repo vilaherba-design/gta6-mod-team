@@ -1,0 +1,18 @@
+# What this mod must do, checked in the made-up game by build.cmd. Each `test:` starts a fresh game.
+# The steps that can be written here: ModDev/tools/fakegame/README.md
+
+test: Heal me gives all the health back
+health 40
+row "Heal me"
+check health 130
+expect "toast: My plugin: healed"
+
+test: the key shows the position
+key P
+expect "toast: [MyPlugin] position 100.0 200.0 30.0"
+
+test: without Kerosene, its page in ViceHook's menu does the same
+no-kerosene
+health 40
+menu "My plugin/Heal me"
+check health 130
