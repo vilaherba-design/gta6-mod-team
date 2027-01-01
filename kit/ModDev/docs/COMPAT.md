@@ -19,7 +19,7 @@ stay off there and say so in `ViceHook.log`.
 
 | Build | PE timestamp | Natives bound | Engine patterns | Story tools, spawning, phone tiles | Status |
 |---|---|---|---|---|---|
-| Xbox Series 1.0.2.1 | 1794606036 | 6,820 of the 6,829 in its table | 29 of 29, one match each | on | supported since 0.1.0 |
+| Xbox Series 1.0.2.1 | 1794606036 | 6,820 of the 6,829 in its table | all of them, one match each (46 of 46 in the 0.20.0 pass) | on | supported since 0.1.0 |
 
 ## Runs
 
@@ -40,7 +40,7 @@ stay off there and say so in `ViceHook.log`.
 | 2026-12-15 | larp (LarpCity) 3384f9f, built from its source | 0.10.0's code (dev build 4629b1b) | self-test 59 PASS, 0 FAIL; vicerpf: the rebuilt `common.rpf` opened; on 622af07 the `marker` part 6 PASS (the `phone` part was run under larp by its author, #46) | [compat/larp-20261215.txt](compat/larp-20261215.txt), [marker](compat/larp-20261215-marker.txt) |
 | 2026-12-13 | VIctory-NVIDIA c71899d, built from source | 0.9.1 (release build 7455499; the published v0.9.1 adds only comments, tests and docs) | self-test 55 PASS, 0 FAIL | [compat/victory-nvidia-20261213.txt](compat/victory-nvidia-20261213.txt) |
 | 2026-12-13 | larp (LarpCity) 3384f9f, built from its source | 0.9.1 (release build a9b78a4, before toasts waited until they could be seen) | self-test 55 PASS, 0 FAIL; vicerpf: the rebuilt `common.rpf` opened and the game went on to the world | [compat/larp-20261213-0.9.1.txt](compat/larp-20261213-0.9.1.txt) |
-| 2026-12-13 | VODKA 1891845, built from [its source](https://github.com/skuza-oss/vodka) | 0.9.1 (release build a9b78a4) | two runs: every check that ran passed (55, then 54) and the rebuilt `common.rpf` opened, but VODKA lost the GPU device (device removed) at a different step each time, before the self-test's last line | [compat/vodka-20261213.txt](compat/vodka-20261213.txt) |
+| 2026-12-13 | VODKA 1891845, built from its source | 0.9.1 (release build a9b78a4) | two runs: every check that ran passed (55, then 54) and the rebuilt `common.rpf` opened, but VODKA lost the GPU device (device removed) at a different step each time, before the self-test's last line | [compat/vodka-20261213.txt](compat/vodka-20261213.txt) |
 | 2026-12-13 | larp (LarpCity) 3384f9f, built from its source | v0.9.1 branch (an early build, which still reported 0.9.0) | self-test 55 PASS, 0 FAIL; vicerpf: the rebuilt `common.rpf` opened and the game went on to the world | [compat/larp-20261213.txt](compat/larp-20261213.txt) |
 | 2026-12-12 | VIctory-NVIDIA, larp | 0.9.0 | full self-test, every check PASS but the known ones | [TEST-LOG.md](TEST-LOG.md) |
 | 2026-12-11 | VODKA v0.5.5 (8c65543) | 0.6.0 | self-test passed in full, waypoint teleport included | [INSTALL.md](INSTALL.md#other-layers) |
@@ -55,7 +55,7 @@ larp; the last column is the newest run of a published ViceHook.
 |---|---|---|
 | VIctory | Not built here. Its forks VIctory-NVIDIA and foxhound are | VIctory-NVIDIA c71899d: 0.20.0, 84 PASS, 0 FAIL (2026-12-19) |
 | VODKA | Built from its source, 1891845 | 0.20.0, 84 PASS, 0 FAIL (2026-12-19) |
-| Larp | Not on either test PC as its own build: the larp built here is LarpCity's (github.com/larpcity/larp) | none of its own. A report is welcome |
+| Larp | Not on either test PC as its own build: the larp built here is LarpCity's | none of its own. A report is welcome |
 | LarpCity | Built from its source, 3384f9f | 0.20.0's release pass, 84 PASS, 0 FAIL, two boots (2026-12-18) |
 | CNF-Larp | Not on either test PC | none. A report is welcome |
 | LARPSLOP | Not on either test PC | none. A report is welcome |
@@ -72,6 +72,22 @@ Other layers built here:
   runner writes to.
 - foxhound 5e44415: no run counted. It uses `%LOCALAPPDATA%\victory` for its mods and saves even when given another home,
   so a test run would use your own saves.
+
+### VODKA 0.8.1: the first start after another larp game can freeze
+
+Sometimes VODKA 0.8.1 never draws its first frame. Its log says `stall: no frame begun for 20 s (frame 1)`, and about
+30 s later the game ends itself with an access violation writing address 0 at its image's +0x2215C35. That's the
+game's own hang watchdog, not a crash in a mod. It happens with no ViceHook and an empty mods folder too, so it's
+VODKA or the game, not ViceHook.
+
+When it happens, in our boots on 2026-12-20 on the console:
+
+- right after a larp game had run and closed, 6 of 8 VODKA starts froze, 1 of them with no ViceHook
+- after another VODKA start, or after the PC sat idle for 10 minutes, 0 of 9 froze
+
+In the freeze, the game's main thread waits for its window thread to say it's ready, and the window thread keeps
+handling its window messages without getting there. If you hit it, start VODKA again: the second start has worked
+every time. Our release pass now does one VODKA start first that isn't counted, for the same reason.
 
 To add a runner, run the self-test under it (Add a run, below) and open a **Compatibility report** issue.
 
@@ -111,7 +127,7 @@ author's own release, put in by hand. "Ten most starred" is from GitHub's search
 
 | Mod | Kind | Stars | Runs | What worked |
 |---|---|---|---|---|
-| Modmee Character Editor 0.4.3 | VISE plugin | 174 | 2 per layer | loads on the VISE host (its ABI 1.1), "core loaded", 20 s with no fault in all four. Its F5 menu reads the real keyboard only (GetAsyncKeyState), so the test's key press doesn't open it |
+| Modmee Character Editor 0.4.3 | VISE plugin | 174 | 2 per layer | loads on the VISE host (its ABI 1.1), "core loaded", 20 s with no fault in all four. Its F5 menu reads the real keyboard only (GetAsyncKeyState), so the test's key press didn't open it then. It does now: see the 2026-12-20 line below |
 | nofilter | VISE Luau script | 63 | 1 (larp, ViceLuau) | loads and runs on ViceLuau, then stops by itself: it needs VISE's timecycle override natives (`VISE::_GET_TIMECYCLE_VAR` and the two others), which ViceLuau doesn't have, and says so in the log |
 | Leonida Patrol | VISE Luau script with a small native helper | 17 | 1 (larp, ViceLuau) | its scripts from the repository (not the installer) run on ViceLuau with VISE's game_ui module: the police station's marker goes on the map, its UI kit draws on ViceHook's overlay with its own font, keyboard hints, 0.4 to 0.6 ms a tick. Map symbols and the game's own UI look aren't in ViceLuau yet, and its dispatch voice skips the character check (`PLAYER::_GET_PLAYER_CHARACTER_HASH` missing) |
 | GTA VI Rich Presence | VISE Luau script with a Discord program | 15 | 1 (larp, ViceLuau) | the script runs on ViceLuau: its settings window draws on ViceHook's overlay and it keeps `scripts\.data\discord_rpc.json` up to date (place, activity, radio). Its Discord program wasn't run, so nothing reached Discord |
@@ -141,6 +157,7 @@ packager was run. Every run had 20 s of play with no fault. A key was pressed on
 |---|---|---|---|
 | Custom Radio 1.9.2 | VISE plugin | loads on the VISE host (its ABI 1.8) | no draw bridge yet, so its HUD uses its own windows ("the HUD uses its own windows"). Its helper Soloist.Native.exe wasn't run, so no music played |
 | Modmee Character Editor (modmee 0.4.4, release 0.40.1) | VISE plugin | loads on the VISE host (its ABI 1.1) | its F5 menu reads the real keyboard only, so the test's key press doesn't open it |
+| Modmee Character Editor (modmee 0.4.4), built from source at v0.40.1 (5f76f273), 2026-12-20 | VISE plugin | loads on the VISE host. F5 from the pipe's key line opens and closes its editor, and so does a pad combo set in ViceHook.ini (`[padkeys]`, `F5=LB+Y`), with no real key or pad (self-test part modmeekeys, larp, 6 PASS, 0 FAIL). A combo that isn't set (LB+X) does nothing | Since 0.29.2. ViceHook now answers `GetAsyncKeyState` as down for a key the key line or a `[padkeys]` combo holds, for the code of VISE plugins only. Modmee still ignores F5 unless the game is the window in front |
 | 4PlayersCoop 2.0.2 | ScriptHook VI plugin | story_probe.asi loads on the ScriptHook VI host (its ABI 1.14) | its launcher, vodka-coop.exe, starts the game through its own runtime and wasn't run, so the co-op itself isn't tested. F8 showed nothing |
 | ExtendedShops 1.2.1 | VISE plugin, built from source | loads on the VISE host (its ABI 1.1) | its converter and updater weren't run (check_updates=0, auto_update=0). It warns that vise_core.dll and the converter's game_folder aren't there |
 | ViceNET 2.1.47 | VISE plugin | ViceNet.asi loads on the VISE host | its companion program wasn't run ("ViceNet.exe is missing"), so F3 showed nothing and its online parts aren't tested |
@@ -156,6 +173,13 @@ packager was run. Every run had 20 s of play with no fault. A key was pressed on
 | Leonida Patrol 1.1.6 | VISE Luau script with a native helper | its scripts from the repository run on ViceLuau 0.21.1 or newer: first tick, station blips and a map marker, still logging a minute later | ViceLuau 0.20.0 turned it off at an event with no value; fixed in 0.21.1. Its helper leonida_rs.asi comes only with its launcher, which wasn't run, so the script asks for a reinstall and the parts that need it weren't tried |
 
 ViceLuau took 14.1 ms once, as the four Luau scripts loaded together. Evidence: [larp](compat/larp-20261219-g9.txt).
+
+### Reported problems with other projects' mods
+
+| Mods | Report | What is known | Status |
+|---|---|---|---|
+| VicePeds with bbc-mods custom characters, and dance animations from OStimGTA | [issue 85](https://github.com/0x000NULL/vicehook/issues/85), ViceHook 0.20.0 | The crash file names the game's own image as the module that faulted, not ViceHook or a plugin: a null read at address 0x98 at game+0x3DE531D (1.0.2.1), in the code of the game's script interpreter, where a script reads a field of an object that is not there. The last natives called were VicePeds' per-frame checks. While the player is a swapped model the game no longer sees a story lead (`VI_GET_PLAYER_CHARACTER_HASH` reads 0, [player-model.md](research/player-model.md)). It was not reproduced: that needs the custom character and the animation mod, and their binaries are not run here | Open. Send `ViceHook.log` and the crash file from the newest ViceHook with only those mods. VicePeds 1.0.5 says it works alongside bbc-mods |
+| The "gta6-mod-sdk mods (ViceHook)" panel on F5 | same issue | `ViceModSdk.asi` opened its panel on F5 even with no mod in `mods\gta6-mod-sdk\`, and took F5, the arrow keys and Enter from the game, so another mod's F5 hotkey (bbc-mods') did not work next to it | Fixed: with no mod loaded it draws nothing and leaves the keys alone. In 0.27.1 |
 
 ### Other mod platforms
 

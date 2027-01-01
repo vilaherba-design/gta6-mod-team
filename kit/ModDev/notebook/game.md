@@ -20,3 +20,6 @@ Tested in the game on VODKA, December 2026, unless noted.
 - `console frameshot` doesn't work on VODKA. `overlayshot` captures menus and notices, not the subtitles or the game. For
   the whole game use `tools/capture_game.ps1`, which brings the game to the front.
 - An installed fighting mod can bring the damage of the first punches down to 0.
+- On a 5.1 output the game sends dialogue to the centre speaker, and `audioPlayAt` doesn't: a voice of your own sounds
+  closer than the game's.
+- A new character's health can also drop in the very frame it is created (150 to 129 was seen), not only after 7 s.

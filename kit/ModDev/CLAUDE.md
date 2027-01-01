@@ -7,74 +7,96 @@ Git Bash.
 ## What is needed
 
 - Game: Xbox Series build 1.0.2.1 (`game_scarlett_master.exe`, PE timestamp 1794606036), offline story mode only, on a
-  layer such as VODKA, VIctory, darner or larp. With another build the natives table is no good.
-- **ViceHook** 0.27.0 or newer in the mods folder, and **Kerosene** 0.13.5 or newer for the menu.
-- To build: Windows, Visual Studio 2022 with C++, CMake 3.21 and Python 3.8.
-- The **mods folder** is the one that holds `ViceHook.dll`; on VODKA, `%LOCALAPPDATA%\VODKA\mods`. If the tools don't
-  find it, write its path in `mods-folder.txt`.
+  layer such as vodka-continued, VODKA, VIctory, darner or larp. With another build the natives table is no good.
+- **ViceHook** 0.37.0 or newer in the mods folder, and **Kerosene** 0.13.5 or newer for the menu (0.15.0 for what its
+  guide marks as API 1.4).
+- To build: Windows, Visual Studio 2022 with C++, CMake 3.21 and Python 3.8. Building and testing also works on Linux, with
+  `g++-mingw-w64-x86-64-posix` and `wine64`.
+- The **mods folder** is the one that holds `ViceHook.dll`; on VODKA, `%LOCALAPPDATA%\VODKA\mods`. vodka-continued is
+  unpacked wherever the user likes, so the tools can't find it: write its `mods` folder in `mods-folder.txt`.
 
-What follows was checked on VODKA with ViceHook 0.27.0 and Kerosene 0.14.1. On another layer or version, check it.
+What was seen in the game was seen on VODKA with ViceHook 0.27 to 0.29 and Kerosene 0.14. On another layer or version, check it.
 
 ## What is in this folder
 
 | Folder | What it is |
 |---|---|
-| `sdk/vicehook-0.27.0/` | SDK: `inc/` (headers), `lib/ViceHook.lib`, `sim/` (simulator), `compat/`, `abi/` |
-| `sdk/kerosene-addon-1.3/` | `kerosene_addon.h`: the interface for having a page in the Kerosene menu |
-| `nativedb/natives-1794606036.json` | Natives table: 6,829, of which 2,053 have a name |
-| `tools/gta6dev.py` | Search natives and SDK functions, read the logs, write to the game's console |
+| `sdk/vicehook-0.37.0/` | SDK: `inc/` (headers), `lib/ViceHook.lib`, `sim/` (simulator), `compat/`, `abi/` |
+| `sdk/kerosene-addon-1.4/` | `kerosene_addon.h`: the interface for having a page in the Kerosene menu |
+| `nativedb/` | Natives table: 6,829, of which more than half have a name or a description of what they do |
+| `tools/gta6dev.py` | Search natives, SDK functions and documents, read the logs, write to the game's console |
+| `tools/build.py` | Builds a mod and tests it in a made-up game (`tools/fakegame/`), with no game open |
 | `tools/model_key.py` | A model's 64-bit key from its name |
 | `tools/capture_game.ps1` | Screenshot of the game's window (brings it to the front) |
 | `template/` | Example mod. The starting point of every mod |
-| `docs/` | Official ViceHook 0.27.0 documentation and `KEROSENE-ADDONS.md` |
+| `docs/` | Official ViceHook 0.37.0 documentation and `KEROSENE-ADDONS.md`. Long: search it, don't read it whole |
 | `notebook/` | What is discovered along the way. Read before starting, written when something is found |
 
 Official sources: ViceHook at `https://github.com/0x000NULL/vicehook` and Kerosene at
 `https://github.com/ACDevkit/Kerosene`. Don't download SDKs or binaries from anywhere else.
 
-## The team
+## How the team works
 
-These are the `gta6-mod-team:mod-...` agents. Each one reads this file and the notebook before starting.
-`/gta6-mod-team:create-mod` uses them in order.
+These are the `gta6-mod-team:mod-...` agents. `/gta6-mod-team:create-mod` calls the ones a mod needs, in order.
 
-| Agent | What for |
-|---|---|
-| `mod-designer` | Turns the idea into a plan: what it does, Kerosene page, keys, functions, risks |
-| `mod-function-finder` | Says which function does each thing and whether it is verified |
-| `mod-researcher` | Works out unnamed or unverified functions and writes them in the notebook |
-| `mod-programmer` | Writes the mod from the template and leaves it building and passing the simulator |
-| `mod-kerosene-menu` | The mod's page in Kerosene: rows, keys, notices, saved values |
-| `mod-reviewer` | Reads someone else's code before the test. Never reviews its own |
-| `mod-tester` | Tests the mod in the game through the pipe and leaves everything as it was |
-| `mod-diagnostics` | Finds the cause when the game closes or a mod doesn't load |
-| `mod-writer` | Mission mods: story, characters, dialogue and structure |
-| `mod-mission-programmer` | Mission mods: phases, objectives, markers, failure, progress, characters |
-| `mod-characters-voice` | Mission mods: characters' looks and clothes, voices and subtitles |
+| Agent | What for | When |
+|---|---|---|
+| `mod-designer` | Turns the idea into a plan | Every new mod |
+| `mod-programmer` | Writes the mod, its menu page and its tests, and leaves it passing them | Every mod |
+| `mod-reviewer` | Reads someone else's code and tries to break it. Never reviews its own | Every mod |
+| `mod-tester` | Tests the mod in the real game and leaves everything as it was | When the user gives the game for it |
+| `mod-diagnostics` | Finds the cause when the game closes or a mod doesn't load | A fault |
+| `mod-function-finder` | Says which function does a thing and how sure it is | A question, or more than three unknowns in a plan |
+| `mod-researcher` | Works out a function nobody has tested | The main part of a mod hangs on it |
+| `mod-kerosene-menu` | Several pages, drawing on screen, or a page that is confusing | A page the programmer can't just write |
+| `mod-writer` | Story, characters, dialogue and structure | Mission mods |
+| `mod-mission-programmer` | Phases, objectives, markers, failure and progress. Instead of the programmer | Mission mods |
+| `mod-characters-voice` | Looks, clothes, voices, gestures and subtitles | Mods with characters that talk |
 
-A loose question or a two-line change doesn't need the team: do it yourself. The team is for really making or changing
-a mod.
+A loose question or a two-line change doesn't need the team: do it yourself.
 
-### Quality control: when a mod is finished
+### Get on with it: what to decide alone and what to ask
 
-Order of work: the user's idea, the designer's plan (the user sees it before any code is written), programmer,
-reviewer, tester. In a mission mod the writer goes before the designer, and the mission programmer and the character
-and voice specialist work alongside the programmer.
+The user wants a mod that works, not questions. Keep going until it is done or there is truly nothing left to do without
+them.
 
-A mod is only finished when its `MOD.md` has these three lines done:
+- **Decide alone everything that can be changed later**: names, keys, distances, prices, which of two ways to build it, how
+  to read an unclear idea. Take the likeliest, write it under "Assumptions" in `PLAN.md` or "Decided without asking" in
+  `MOD.md`, and go on. Nobody approves the plan before the code.
+- **Only these need the user**: installing something in the game, or opening or using the game; deleting or overwriting
+  something of theirs; publishing; dropping the main part of their idea. If you need one of them, finish everything else
+  first and ask for it once, at the end.
+- **Test instead of asking or supposing.** `build.py` answers in seconds. When it fails, find the cause, fix it and run it
+  again, as many times as it takes. Never weaken or delete a test so that it passes.
+- **A function nobody has tested doesn't stop the work.** Look for a verified one or an SDK function. If there is none, use
+  it with a check of its result, a log line and something sensible to do when it fails, and put it in the list below.
+- **What only the real game can show** goes in `MOD.md`, under "To see in the game", as "I do X, Y must happen", so that one
+  game session checks all of it. Don't open the game for one thing at a time.
+- **The same fault three times** after three different fixes: stop, and say what is known, what was tried and what you would
+  do next.
+- **Search, don't read whole.** `gta6dev.py docs <words>` finds the section. `KEROSENE-ADDONS.md` alone is 3,000 lines.
+- **Say only what you checked now.** "Passes the made-up game" is not "works in the game".
 
-1. **Builds and passes the simulator**: `build.cmd` with the exact result (PASS x of y).
+An agent can't talk to the user: what needs the user goes back to whoever called it, with a recommendation.
+
+### When a mod is finished
+
+Its `MOD.md` has these three lines done:
+
+1. **Builds and passes `build.cmd`**, with the exact result (x of y tests), and its `tests.txt` has a test for every promise of
+   the plan.
 2. **Reviewed** by `mod-reviewer`, which didn't write the code, with "Can go to the tester".
 3. **Tested in the game** by `mod-tester`, option by option, with a screenshot of its page.
 
-If the in-game test is missing because the user hasn't asked for it, the mod is "ready to test", not finished, and the
-user is told so. Whatever the reviewer or the tester finds goes back to the programmer and through both again.
+Without the third it is "ready to try in the game", not finished, and the user is told so. What the reviewer or the tester
+finds goes back to the programmer and through both again.
 
 Every mod has its `MOD.md` (copied from `template/MOD.md`): what it does, where it is in the menu, keys, what it changes
 in the game, files it installs and how to remove it. It is what the user reads.
 
 ## Rules that are never skipped
 
-1. **Don't install anything in the game unless the user asks.** Building and testing in the simulator is fine. Copy to
+1. **Don't install anything in the game unless the user asks.** Building and testing in the made-up game is fine. Copy to
    the mods folder only when told to, with the mod's `install.ps1` (it keeps a copy of what was there).
 2. **Copy before touching** any file that already exists, with the suffix `.before-<reason>`.
 3. **Offline story mode only.** No getting around protections and no touching online play.
@@ -95,9 +117,11 @@ in the game, files it installs and how to remove it. It is what the user reads.
   fail with 0xC0000005.
 - **Each name's confidence matters.** `verified-*` was tested in the game. `corroborated` and `inferred-*` fit the code
   but weren't tested. `guide` is an unchecked third-party name. `Any` arguments are unknown. With a native that isn't
-  `verified`, try it in the simulator first and say so.
-- Only 2,053 natives have a name. If what you want isn't there, look first at the SDK's functions (`main.h`): spawning
-  cars and peds, money, outfits, weapons, HUD, phone, sound, saving and markers are already done there.
+  `verified`, say so and have a way out if it does nothing.
+- `*-descriptive` names (`VI_...`) say what the code does, in ViceHook's words: `native <words> --why` shows what that rests on.
+- Look first at the SDK's functions (`main.h`): spawning cars and peds, who is near (`worldGetNear`), what is in the way
+  (`raycast`), money, outfits, weapons, HUD, phone, sound, saving and markers are already done there.
+- The spawn functions load the model themselves: no `REQUEST_MODEL`, which can't even take a 64-bit key from `natives.h`.
 
 ## A plugin's rules
 
@@ -148,35 +172,38 @@ The user controls mods from the Kerosene menu (F4). Kerosene does **not** show V
 - In the log Kerosene writes `addon <id> <version> (<file>.asi): loaded, N page(s)`. If it says `rejected`, `faulted` or
   `returned N`, the table in `docs/KEROSENE-ADDONS.md` ("If an addon doesn't show up") says why. After a `reload` it
   takes a second to list it again.
-- The template also keeps the ViceHook page and its key handler as a fallback: that is what the simulator tests (it
-  doesn't know Kerosene) and what works without Kerosene. The options are written once, in the `OPTIONS` list.
+- The template also keeps the ViceHook page and its key handler as a fallback for when Kerosene isn't there. The options are
+  written once, in the `OPTIONS` list.
 
-The full guide is `docs/KEROSENE-ADDONS.md`. It needs Kerosene 0.13.5 or newer (addon interface 1.3).
+The full guide is `docs/KEROSENE-ADDONS.md`. The template asks for addon interface 1.3 (Kerosene 0.13.5). A mod that uses
+something marked API 1.4 sets `abi_minor` to 4 and checks it with `KEROSENE_API_HAS`.
 
 ## Workflow
 
-Search for a native or a function:
+Search for a native, a function or a section of the documents and the notebook:
 
 ```
 python ModDev/tools/gta6dev.py native health --conf verified
 python ModDev/tools/gta6dev.py native vehicle door --ns VEHICLE -n 30
 python ModDev/tools/gta6dev.py sdk spawnVehicle
+python ModDev/tools/gta6dev.py docs follow car
 ```
 
 Make a mod: copy `template/` to `ModDev/<name>/` (without `build/` or any `.before-*`), change `MyPlugin` in
-`CMakeLists.txt`, `build.cmd` and `install.ps1`, change `MOD_ID` and `MOD_NAME` in `src/plugin.cpp` and write the code there.
+`CMakeLists.txt` and `install.ps1`, change `MOD_ID` and `MOD_NAME` in `src/plugin.cpp` and write the code there. In `tests.txt`
+write what the mod must do, one test for each promise of the plan.
 
-Build and test without opening the game (it builds, passes the simulator, checks that the `.asi` has the entry points
-Kerosene looks for, and doesn't touch the game):
+Build and test without opening the game (it doesn't touch the game's folder):
 
 ```
-powershell -ExecutionPolicy Bypass -Command "& ./ModDev/template/build.cmd"
+python ModDev/tools/build.py ModDev/<name>
+python ModDev/tools/build.py ModDev/<name> --test follows -v
 ```
 
-Inside it is `cmake -S . -B build -G "Visual Studio 17 2022" -A x64`, `cmake --build build --config Release` and then
-`build\vhsim\vhsim.exe` with its `--expect`. Add to each mod's `build.cmd` the checks it needs (`--select "Page/Option"`,
-`--key P`, `--result NATIVE=value`, `--expect "text"`). The simulator checks what the plugin asks for, not what the game
-would do. Its options are in `sdk/vicehook-0.27.0/sim/README.md`.
+It builds with warnings as errors, checks the entry points Kerosene looks for, and plays the mod in a made-up game:
+characters, cars, fights, money, the Kerosene page, its keys and its exits. Seven tests come with every mod (freezes, crashes,
+what is left behind, wrong calls); the rest are the mod's own. `tools/fakegame/README.md` lists what a test can say.
+`build.cmd`, in each mod, does the same with a double click. It proves the mod's logic, not that the real game obeys.
 
 Install, only when the user asks, with the mod's own script:
 
