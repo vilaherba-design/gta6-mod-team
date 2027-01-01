@@ -34,6 +34,8 @@
 #define getFlowState vendor_getFlowState
 #define keyIsDown vendor_keyIsDown
 #define getPadState vendor_getPadState
+#define textLabelSet vendor_textLabelSet
+#define textLabelClear vendor_textLabelClear
 #include "sim/vhsim.cpp"
 #undef scriptWait
 #undef nativeCall
@@ -62,6 +64,8 @@
 #undef getFlowState
 #undef keyIsDown
 #undef getPadState
+#undef textLabelSet
+#undef textLabelClear
 
 #include <algorithm>
 #include <cctype>
@@ -134,6 +138,8 @@ struct Thing {
     Vector3 place;
     uint32_t weapon = 0;
     std::set<int> hurtBy;
+    int reply = 0;  // 1 he was greeted, -1 antagonized, until replyEnds
+    ULONGLONG replyEnds = 0;
     Entity handle() const {
         Entity e;
         e.a = 0xE700000000000000ull | (static_cast<uint64_t>(id) << 20) | 0x5A5A5;
@@ -150,6 +156,8 @@ float g_ground = 30;
 std::set<int> g_markers, g_sounds, g_subtitles;
 std::map<int, ULONGLONG> g_soundEnd;
 bool g_objective = false;
+bool g_aiming = false, g_labelsOn = true;
+std::map<uint32_t, std::string> g_labels;  // the game texts the mod has changed
 int g_nextId = 1;
 
 Thing& player() { return g_things[0]; }
@@ -347,7 +355,12 @@ void fillWorld() {
     w["TASK_WANDER_STANDARD"] = [] { order(WANDER); };
     w["TASK_SMART_FLEE_PED"] = w["TASK_FLEE_PED"] = [] { order(FLEE, 2); };
     w["TASK_STAND_STILL"] = [] { order(IDLE); };
-    w["TASK_TURN_PED_TO_FACE_ENTITY"] = [] { order(IDLE); };
+    // Seen in the game: he turns with the whole body.
+    w["TASK_TURN_PED_TO_FACE_ENTITY"] = [] {
+        Thing* t = order(IDLE);
+        Thing* to = find(argEntity(2));
+        if (t && to) t->heading = std::atan2(-(to->pos.x - t->pos.x), to->pos.y - t->pos.y);
+    };
     w["TASK_GO_STRAIGHT_TO_COORD"] = [] { if (Thing* t = order(GO_COORD)) t->place = Vector3{asFloat(arg(2)), asFloat(arg(3)), asFloat(arg(4))}, t->speed = asFloat(arg(5)); };
     w["CLEAR_PED_TASKS"] = w["CLEAR_PED_TASKS_IMMEDIATELY"] = [] { if (Thing* t = find(argEntity(0))) t->task = IDLE; };
     w["TASK_START_SCENARIO_IN_PLACE_HASH"] = [] { order(SCENARIO); };
@@ -357,6 +370,17 @@ void fillWorld() {
         Thing* x = find(argEntity(2));
         return t.health > 0 && t.task == COMBAT && (!x || t.target == x->id);
     });
+    // A guess: how these two answer hasn't been seen in the game. "greet" and "antagonize" make them true for 2 s.
+    value("GET_IS_PED_RESPONDING_TO_POSITIVE_INTERACTION", [](Thing& t) { return t.reply > 0 && g_now < t.replyEnds; });
+    value("GET_IS_PED_RESPONDING_TO_NEGATIVE_INTERACTION", [](Thing& t) { return t.reply < 0 && g_now < t.replyEnds; });
+    // VI_IS_PED_AIMING and VI_IS_PED_AIMING_WEAPON: the simulator calls the VI_ natives by their id.
+    w["_0x4A3021953243129D"] = w["_0xFD2A24DE2B008690"] = [] { Thing* t = find(argEntity(0)); give<int>(t && t->id == 1 && g_aiming); };
+    w["GET_CURRENT_PED_WEAPON"] = [] {
+        Thing* t = find(argEntity(0));
+        auto* key = static_cast<uint32_t*>(pointer(2, "GET_CURRENT_PED_WEAPON", 16));
+        if (key) *key = t && t->weapon ? t->weapon : 0x5595784F;
+        give<int>(t && key);
+    };
     value("IS_PED_IN_MELEE_COMBAT", [](Thing& t) { return t.task == COMBAT; });
     value("IS_PED_WALKING", [](Thing& t) { return t.task != IDLE && t.task != SCENARIO; });
     value("IS_PED_STILL", [](Thing& t) { return t.task == IDLE || t.task == SCENARIO; });
@@ -733,6 +757,7 @@ void tick() {
 }
 void run(double seconds) { for (int i = static_cast<int>(seconds * 1000 / 33) + 1; i > 0; i--) tick(); }
 
+void clearAddon() { g_tickFn = nullptr, g_menus.clear(), g_rows.clear(), g_hotkeys.clear(), g_subs.clear(), g_huds.clear(), g_jobs.clear(); }
 bool addonOn() {
     if (g_addonOn) return true;
     auto info = reinterpret_cast<KeroseneAddonInfoFn>(reinterpret_cast<void*>(GetProcAddress(g_mod, "kerosene_addon_info")));
@@ -744,8 +769,8 @@ bool addonOn() {
     callback([&] { a = info(&i); });
     if (a != KEROSENE_OK) { fault("kerosene_addon_info returned " + std::to_string(a)); return false; }
     if (!i.id[0] || !i.name[0]) fault("kerosene_addon_info leaves the id or the name empty");
-    g_menus.clear(), g_rows.clear(), g_hotkeys.clear(), g_subs.clear(), g_huds.clear(), g_jobs.clear();
-    g_tickFn = nullptr, g_addonOn = true;
+    clearAddon();
+    g_addonOn = true;
     callback([&] { b = init(&g_api); });
     if (b != KEROSENE_OK) { fault("kerosene_addon_init returned " + std::to_string(b)); g_addonOn = false; return false; }
     if (g_menus.empty()) fault("kerosene_addon_init makes no page: the mod wouldn't show under Addons");
@@ -756,20 +781,33 @@ void addonOff() {
     if (!g_addonOn) return;
     auto off = reinterpret_cast<KeroseneAddonShutdownFn>(reinterpret_cast<void*>(GetProcAddress(g_mod, "kerosene_addon_shutdown")));
     if (off) callback([&] { off(); });
-    g_addonOn = false, g_tickFn = nullptr;
-    g_menus.clear(), g_rows.clear(), g_hotkeys.clear(), g_subs.clear(), g_huds.clear(), g_jobs.clear();
-}
-void unloadMod() {
-    callback([] { for (auto u : g_unloads) u(); }, UNLOAD);
-    g_unloads.clear();
-    addonOff();
-    for (Script* s : g_scripts) if (s->module == g_mod) s->done = true;
+    g_addonOn = false;
+    clearAddon();
 }
 bool loadMod() {
     g_mod = LoadLibraryA(g_path.c_str());
     if (!g_mod) { note("FAULT: the mod didn't load (Windows error " + std::to_string(GetLastError()) + ")"); g_faults++; return false; }
     patchImports(g_mod);
     return true;
+}
+
+// What ViceHook does on Insert: the unload handlers, DllMain's detach, and the mod again from the start. Kerosene does
+// NOT call kerosene_addon_shutdown here (docs/KEROSENE-ADDONS.md): a mod that only cleans up there leaves things behind.
+void reloadMod() {
+    callback([] { for (auto u : g_unloads) u(); }, UNLOAD);
+    const bool addon = g_addonOn;
+    g_addonOn = false;
+    g_unloads.clear(), clearAddon();
+    for (Script* s : g_scripts) if (s->module == g_mod || s->main == jobWorker) s->done = true;  // a job halfway dies with the mod
+    for (size_t i = 0; i < g_pages.size();) if (g_pages[i].module == g_mod) g_pages.erase(g_pages.begin() + i); else i++;
+    FreeLibrary(g_mod);
+    for (auto& k : g_keys)
+        if (k) fault("the mod leaves its key handler behind on a reload: keyboardHandlerUnregister in DLL_PROCESS_DETACH"), k = nullptr;
+    note("vicehook: the mod is reloaded");
+    scriptRegister(nullptr, jobWorker);
+    if (!loadMod()) return;
+    run(0.1);
+    if (addon) addonOn();
 }
 
 bool matches(const Row& r, const std::string& name) { return !r.gone && (_stricmp(r.label.c_str(), name.c_str()) == 0); }
@@ -826,7 +864,7 @@ std::string leftovers() {
     std::string s;
     auto add = [&](int n, const char* what) { if (n) s += (s.empty() ? "" : ", ") + std::to_string(n) + " " + what; };
     add(mine(PED), "characters"), add(mine(VEHICLE), "cars"), add(mine(OBJECT), "objects"), add(static_cast<int>(g_markers.size()), "map markers");
-    add(static_cast<int>(g_sounds.size()), "sounds"), add(g_objective, "objective on screen");
+    add(static_cast<int>(g_sounds.size()), "sounds"), add(g_objective, "objective on screen"), add(static_cast<int>(g_labels.size()), "changed game texts");
     return s;
 }
 
@@ -862,7 +900,7 @@ bool autoTest(const std::string& what) {
         note("--- " + what);
         if (what == "effects-off") sendEvent(KEROSENE_EVENT_EFFECTS_OFF);
         if (what == "mod-off") addonOff();
-        if (what == "reload") unloadMod();
+        if (what == "reload") reloadMod();
         g_changes.clear();
         run(8);
         const std::string left = leftovers();
@@ -952,7 +990,7 @@ int command(const char* line) {
     else if (c == "mod-on") addonOn(), tick();
     else if (c == "no-kerosene") addonOff(), g_mark = g_lines.size();
     else if (c == "menu") { bool ok = false; callback([&] { ok = sim_select(a.c_str()); }); tick(); if (!ok) return failed("there is no ViceHook menu item \"" + a + "\""); }
-    else if (c == "reload") unloadMod(), run(0.5);
+    else if (c == "reload") reloadMod(), run(0.5);
     else if (c == "walk") { for (int i = static_cast<int>(n / 0.05) + 1; i > 0; i--) { player().pos.y += 0.05f; tick(); } }
     else if (c == "teleport") player().pos.x += static_cast<float>(n), g_groundAt = g_now + 1500, tick();
     else if (c == "ground") g_ground = static_cast<float>(n), player().pos.z = g_ground;
@@ -980,6 +1018,23 @@ int command(const char* line) {
     } else if (c == "hit") { if (!his) return failed("there is no character of the mod to hit"); hurt(*his, 10, 1), note("world: the player hits " + who(*his)), tick(); }
     else if (c == "kill") { if (!his) return failed("there is no character of the mod to kill"); hurt(*his, 9999, 1), tick(); }
     else if (c == "lose") { if (!his) return failed("there is no character of the mod"); his->exists = false, note("world: the game takes away " + who(*his)), tick(); }
+    else if (c == "aim") {  // at whoever is near: with bare hands, with a gun, or not any more
+        g_aiming = a != "off";
+        player().weapon = a == "gun" ? 0x63701876 : 0;
+        tick();
+    } else if (c == "greet" || c == "antagonize") {  // the game's own prompts. Seen in the game: grey for someone told to ignore the world
+        if (!his) return failed("there is no character of the mod");
+        if (his->blocked || player().weapon || dist(his->pos, player().pos) > 5) return failed("the prompts are grey or don't show");
+        his->reply = c == "greet" ? 1 : -1, his->replyEnds = g_now + 2000, note("world: the player answers " + who(*his) + " with " + c), tick();
+    } else if (c == "labels") g_labelsOn = a != "off";
+    else if (c == "file") {  // a file in the mod's data folder, with the text given
+        std::string path = g_dataDir + "\\" + a;
+        for (size_t i = g_dataDir.size() + 1; i < path.size(); i++) if (path[i] == '/') path[i] = '\\', CreateDirectoryA(path.substr(0, i).c_str(), nullptr);
+        FILE* f = fopen(path.c_str(), "wb");
+        if (!f) return failed("can't write " + path);
+        if (w.size() > 2) fputs(w[2].c_str(), f);
+        fclose(f);
+    }
     else if (c == "mark") g_mark = g_lines.size();
     else if (c == "expect" || c == "expect-not") {
         bool found = false;
@@ -994,6 +1049,7 @@ int command(const char* line) {
         else if (a == "markers") is = static_cast<double>(g_markers.size());
         else if (a == "sounds") is = static_cast<double>(g_sounds.size());
         else if (a == "objective") is = g_objective;
+        else if (a == "labels") is = static_cast<double>(g_labels.size());
         else if (a == "money") is = static_cast<double>(g_money);
         else if (a == "health") is = player().health;
         else if (a == "wanted") is = g_wanted;
@@ -1060,6 +1116,13 @@ VH_API BOOL hudObjective(const char* t, int ms) { note(std::string("objective: "
 VH_API BOOL hudObjectiveClear() { g_objective = false; return TRUE; }
 VH_API uint32_t hudSubtitle(const char* t, int) { note(std::string("subtitle: ") + (t ? t : "")); noticed(); return static_cast<uint32_t>(g_nextId++); }
 VH_API BOOL hudSubtitleClear(uint32_t) { return TRUE; }
+VH_API BOOL textLabelSet(uint32_t label, const char* text) {
+    if (!g_labelsOn || !text) return FALSE;
+    g_labels[label] = text;
+    note(std::string("game text: ") + text);
+    return TRUE;
+}
+VH_API void textLabelClear(uint32_t label) { g_labels.erase(label); }
 // A sound lasts 2 seconds here, whatever its file; a looped one until it is stopped.
 VH_API int audioPlay(const wchar_t* path, float, BOOL loop) {
     char p[MAX_PATH] = "";
@@ -1080,7 +1143,8 @@ VH_API BOOL moneyAdd(int which, int64_t amount) {
     note("world: money " + std::to_string(amount) + ", now " + std::to_string(g_money));
     return TRUE;
 }
-VH_API BOOL getFlowState(VhFlow* out) { memset(out, 0, sizeof *out); out->running = out->ticking = TRUE; out->busy = g_mission; out->activeNodes = g_mission; return TRUE; }
+// As main.h tells it: a mission in progress stops the ticking.
+VH_API BOOL getFlowState(VhFlow* out) { memset(out, 0, sizeof *out); out->running = TRUE, out->ticking = !g_mission, out->activeNodes = 1; return TRUE; }
 VH_API BOOL keyIsDown(int vk) { return vk > 0 && vk == g_pressedKey; }
 VH_API BOOL getPadState(VhPad* out) { memset(out, 0, sizeof *out); return FALSE; }
 

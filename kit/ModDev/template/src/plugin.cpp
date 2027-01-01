@@ -104,7 +104,8 @@ KEROSENE_EXPORT int32_t KEROSENE_CALL kerosene_addon_init(const KeroseneApiV1* a
     return KEROSENE_OK;
 }
 
-// Kerosene is unloading or the user turned the mod off: undo here whatever the mod changed in the game.
+// The user turned the mod off: undo here whatever the mod changed in the game. Write that as one function, and call it from
+// KEROSENE_EVENT_EFFECTS_OFF and from unloadHandlerRegister too: on a reload (Insert) Kerosene doesn't call this one.
 KEROSENE_EXPORT void KEROSENE_CALL kerosene_addon_shutdown(void) { g_kerosene = nullptr; }
 }
 

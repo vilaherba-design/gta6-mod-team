@@ -167,8 +167,9 @@ The user controls mods from the Kerosene menu (F4). Kerosene does **not** show V
 - The key is requested with `register_hotkey`, not by reading the keyboard: Kerosene gives it only if it is free, the
   user can change it on the mod's page (`add_hotkey_row`) or in Settings > Hotkeys > Addon Hotkeys, and it does nothing
   while the menu is open.
-- Everything that changes the game sits behind a toggle that starts off, and is undone in `kerosene_addon_shutdown` and
-  on `KEROSENE_EVENT_EFFECTS_OFF` (Settings > Turn Everything Off).
+- Everything that changes the game sits behind a toggle that starts off, and is undone in `kerosene_addon_shutdown`, on
+  `KEROSENE_EVENT_EFFECTS_OFF` (Settings > Turn Everything Off) and in an `unloadHandlerRegister` handler: on a reload
+  Kerosene doesn't call the first one.
 - In the log Kerosene writes `addon <id> <version> (<file>.asi): loaded, N page(s)`. If it says `rejected`, `faulted` or
   `returned N`, the table in `docs/KEROSENE-ADDONS.md` ("If an addon doesn't show up") says why. After a `reload` it
   takes a second to list it again.

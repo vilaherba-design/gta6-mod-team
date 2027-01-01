@@ -31,7 +31,8 @@ and decide.
 ## tests.txt: what this mod must do
 
 In the mod's folder. Each `test:` starts a fresh game: the player on foot at ground level, 130 of health, 1,000 in the wallet,
-the mod just loaded. The lines after it are steps, one each. Quotes go around names with spaces. `#` is a comment.
+the mod just loaded. The lines after it are steps, one each. Quotes go around texts with spaces; a text can't have quotes inside, so expect the
+piece without them. `#` is a comment.
 
 ```
 test: he follows you and gets in the car
@@ -58,14 +59,19 @@ check in-car
 | `ground 3` | Height of the ground and of the player |
 | `health 50`, `money 2`, `wanted 2` | Sets it |
 | `die`, `revive` | The player dies, or comes back |
-| `mission on`, `mission off` | A story mission starts or ends |
+| `mission on`, `mission off` | A story mission starts or ends: Kerosene's events, and `getFlowState` with `ticking` FALSE meanwhile |
 | `stranger`, `stranger attacks`, `stranger attacks-him` | Someone appears 5 m away, and attacks the player or the mod's character |
 | `hit`, `kill`, `lose` | The player hits or kills the mod's nearest character, or the game takes it away |
-| `effects-off`, `mod-off`, `mod-on`, `reload` | Turn Everything Off; the mod off or on in Kerosene; reload |
+| `aim`, `aim gun`, `aim off` | The player aims, with bare hands or with a gun, or stops |
+| `greet`, `antagonize` | Uses the game's own prompts on the mod's nearest character. It fails if he is over 5 m away, if the player has a gun out, or if he was told to ignore what happens around him. How the game's functions tell of it is a guess |
+| `labels off` | ViceHook refuses to change the game's texts |
+| `file "voices/a.wav"`, `file "progress.txt" "text"` | Writes a file in the mod's data folder |
+| `effects-off`, `mod-off`, `mod-on` | Turn Everything Off; the mod off or on in Kerosene |
+| `reload` | Insert: the unload handlers run and the mod starts again from nothing. Kerosene doesn't call `kerosene_addon_shutdown` here |
 | `no-kerosene` | From here on, as if Kerosene weren't installed |
 | `mark` | `expect` looks only at what comes after this |
 | `expect "text"`, `expect-not "text"` | The transcript has, or hasn't, that text: `toast: `, `subtitle: `, `objective: `, `sound: `, `log: `, `native NAME(` |
-| `check peds 1` | Also `cars`, `objects`, `markers`, `sounds`, `objective` (only what the mod made), `money`, `health`, `wanted` |
+| `check peds 1` | Also `cars`, `objects`, `markers`, `sounds`, `objective`, `labels` (game texts changed): only what the mod made. Also, `money`, `health`, `wanted` |
 | `check clean` | Nothing of the mod is left in the world |
 | `check near 8`, `check far 30` | The mod's nearest character is at most, or more than, that far |
 | `check in-car`, `check on-foot` | Is that character in the player's car |

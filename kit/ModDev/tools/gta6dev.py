@@ -67,7 +67,7 @@ CONF_ORDER = ["verified-high", "verified-medium", "verified-descriptive", "verif
 
 
 def wrappers():
-    """id -> line of natives.h (the real C++ signature that compiles)."""
+    """(id, name) -> line of natives.h (the real C++ signature that compiles). Under "" the first one of that id."""
     by_id = {}
     header = SDK / "inc" / "natives.h"
     if not header.exists():
@@ -80,8 +80,9 @@ def wrappers():
             continue
         m = re.search(r"static inline (.+?) (\w+)\((.*?)\) \{.*?(0x[0-9A-Fa-f]{16})ull", line)
         if m:
-            # An id comes again under its old name, further down.
-            by_id.setdefault(m.group(4).upper(), f"{m.group(1)} {namespace}::{m.group(2)}({m.group(3)})")
+            signature = f"{m.group(1)} {namespace}::{m.group(2)}({m.group(3)})"
+            by_id[m.group(4).upper(), m.group(2)] = signature  # an id can be there under an old name too
+            by_id.setdefault((m.group(4).upper(), ""), signature)
     return by_id
 
 
@@ -122,7 +123,7 @@ def cmd_native(a):
     found.sort(key=order)
     for _, name, n in found[:a.n]:
         ident = "0x" + n["id"][2:].upper()
-        signature = signatures.get(ident.upper())
+        signature = signatures.get((ident.upper(), name)) or signatures.get((ident.upper(), ""))
         if not signature:
             ret = n.get("ret") or "void"
             signature = f"{ret} {n.get('namespace', '?')}::{name}({', '.join(n.get('params', []))})  (no wrapper in natives.h)"
